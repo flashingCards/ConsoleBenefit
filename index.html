@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Xindus Console Balancer | Dynamic Allocation</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    
+    <style>
+        :root {
+            --color-primary: #1a1a1a; --color-bg: #ffffff; --color-surface: #fafaf8;
+            --color-text: #1a1a1a; --color-accent: #d4af9b; 
+            --color-success: #28a745; --color-error: #dc3545;
+            --color-border: #e8e8e6; --radius: 8px;
+        }
+        body { font-family: -apple-system, sans-serif; background: var(--color-bg); padding: 24px; color: var(--color-text); line-height: 1.5; margin: 0; }
+        header { background: linear-gradient(135deg, #1a1a1a 0%, #2d2d2d 100%); color: white; padding: 32px; margin-bottom: 32px; border-radius: 0 0 12px 12px; }
+        .layout { display: grid; grid-template-columns: 380px 1fr; gap: 32px; max-width: 1600px; margin: 0 auto; }
+        .panel { background: var(--color-surface); border-radius: var(--radius); padding: 24px; border: 1px solid var(--color-border); height: fit-content; position: sticky; top: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; font-size: 11px; font-weight: 700; color: #666; text-transform: uppercase; margin-bottom: 4px; }
+        input { width: 100%; padding: 10px; border: 1px solid var(--color-border); border-radius: 6px; font-size: 13px; box-sizing: border-box; }
+        .btn { width: 100%; padding: 14px; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; transition: 0.3s; margin-top: 10px; }
+        .btn-sync { background: var(--color-accent); color: white; }
+        .btn-primary { background: var(--color-primary); color: white; }
+        .btn-download { background: #1e7e34; color: white; display: none; margin-top: 20px; width: 100%; }
+        
+        #selectedDatesList { margin-top: 15px; display: flex; flex-direction: column; gap: 8px; }
+        .date-config-row { background: white; padding: 10px; border-radius: 6px; border: 1px solid #ddd; display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
+        .date-config-row input { width: 60px; padding: 4px; margin-left: 10px; text-align: center; }
+        .remove-date { color: var(--color-error); cursor: pointer; font-weight: bold; margin-left: 10px; }
+
+        .section-header { margin: 40px 0 20px 0; padding-bottom: 10px; border-bottom: 2px solid var(--color-primary); display: flex; align-items: center; justify-content: space-between; }
+        
+        .console-card { background: white; border: 1px solid var(--color-border); border-radius: var(--radius); padding: 24px; position: relative; border-left: 6px solid var(--color-primary); margin-bottom: 25px; box-shadow: 0 2px 8px rgba(0,0,0,0.03); transition: transform 0.2s; }
+        .console-card.drag-over { border: 2px dashed var(--color-accent); background: #fff9f5; transform: scale(1.01); }
+        .shipment-row { cursor: grab; }
+
+        .tag { position: absolute; top: 20px; right: 24px; padding: 4px 12px; border-radius: 20px; font-size: 10px; font-weight: 800; }
+        .tag-ok { background: #e6f4ea; color: #1e7e34; }
+        .tag-warning { background: #fff4e5; color: #b7791f; }
+        .zip-tag { font-size: 9px; color: #666; background: #eee; padding: 2px 5px; border-radius: 4px; display: inline-block; margin-top: 4px; }
+        .arrival-tag { font-size: 9px; color: #1a73e8; background: #e8f0fe; padding: 2px 5px; border-radius: 4px; display: inline-block; margin-top: 4px; margin-right: 4px; font-weight: 600; }
+
+        .shipment-table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 12px; }
+        .shipment-table th { text-align: left; padding: 12px 10px; background: #f8f9fa; color: #666; font-size: 10px; text-transform: uppercase; border-bottom: 2px solid #eee; }
+        .shipment-table td { padding: 12px 10px; border-bottom: 1px solid #f0f0f0; }
+        
+        .manual-select { font-size: 10px; padding: 2px; border-radius: 4px; border: 1px solid #ccc; background: #fff; width: 100px; }
+
+        .summary-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; background: var(--color-surface); padding: 15px; border-radius: 8px; margin-top: 15px; }
+        .stat-label { font-size: 10px; color: #888; display: block; }
+        .stat-val { font-weight: 700; font-size: 16px; }
+        .section-sep { margin-top: 20px; padding-top: 20px; border-top: 1px solid #eee; }
+    </style>
+</head>
+<body>
+
+<header>
+    <div style="max-width: 1600px; margin: 0 auto;">
+        <h1 style="margin:0">📦 Xindus Console Balancer</h1>
+        <p style="margin:5px 0 0 0; opacity: 0.8;">Priority Allotment & Dynamic Load Balancer</p>
+    </div>
+</header>
+
+<div class="layout">
+    <div class="panel">
+        <label>1. Data Source</label>
+        <button id="syncBtn" class="btn btn-sync">🔄 Refresh Cargo Data</button>
+        
+        <div class="section-sep">
+            <label>2. Add Flight Dates & Capacity</label>
+            <input type="date" id="dateInput">
+            <div id="selectedDatesList"></div>
+            <p style="font-size: 10px; color: #666; margin-top: 8px;">* Set number of consoles per specific date.</p>
+        </div>
+
+        <div class="section-sep">
+            <label>3. Global Constraints</label>
+            <div class="form-group"><label>Min Target (kg)</label><input type="number" id="minWt" value="2000"></div>
+            <div class="form-group"><label>Max Limit (kg)</label><input type="number" id="maxWt" value="2400"></div>
+            <div class="form-group"><label>TAT Buffer (Days)</label><input type="number" id="maxTat" value="2"></div>
+        </div>
+
+        <button id="optimizeBtn" class="btn btn-primary">⚡ Generate Plan</button>
+        <button id="downloadBtn" class="btn btn-download">📊 Download Operational Excel</button>
+    </div>
+
+    <div>
+        <div id="resultsContainer">
+            <div style="text-align: center; padding: 80px; color: #aaa; border: 2px dashed #eee; border-radius: 12px;">
+                Add dates and set console counts to begin...
+            </div>
+        </div>
+        <div id="unassignedArea"></div>
+    </div>
+</div>
+
+<script>
+    const SHEET_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSJxFRZXXkWPPw4HhNq6wa4LMRN4Q2KqKIwYIW7KY8k3YWS5OEKlQJ-x4sV_za8Umaf-CZsOq1qlUmu/pub?gid=605297506&single=true&output=csv";
+    let activeData = [];
+    let dateAllocations = {}; 
+    let processedConsoles = [];
+    let globalUnassigned = [];
+
+    document.getElementById('dateInput').addEventListener('change', (e) => {
+        const d = e.target.value;
+        if (d && !dateAllocations[d]) {
+            dateAllocations[d] = 1; 
+            renderDateConfigs();
+        }
+        e.target.value = "";
+    });
+
+    function renderDateConfigs() {
+        const list = document.getElementById('selectedDatesList');
+        list.innerHTML = "";
+        Object.keys(dateAllocations).sort().forEach(d => {
+            const row = document.createElement('div');
+            row.className = 'date-config-row';
+            row.innerHTML = `
+                <span><strong>${new Date(d).toLocaleDateString('en-GB', {day:'2-digit', month:'short'})}</strong></span>
+                <div style="display:flex; align-items:center;">
+                    <label style="margin:0; font-size:9px;">Consoles:</label>
+                    <input type="number" value="${dateAllocations[d]}" min="1" onchange="updateAlloc('${d}', this.value)">
+                    <span class="remove-date" onclick="removeDate('${d}')">✕</span>
+                </div>
+            `;
+            list.appendChild(row);
+        });
+    }
+
+    window.updateAlloc = (d, val) => { dateAllocations[d] = parseInt(val) || 1; };
+    window.removeDate = (d) => { delete dateAllocations[d]; renderDateConfigs(); };
+
+    const parseDate = d => {
+        if (!d) return null;
+        const s = String(d).trim();
+        const parts = s.split(/[-/]/);
+        let dt = parts.length === 3 ? (parts[0].length === 4 ? new Date(parts[0], parts[1]-1, parts[2]) : new Date(parts[2], parts[1]-1, parts[0])) : null;
+        if(dt) dt.setHours(0,0,0,0);
+        return dt;
+    };
+    const parseNum = v => v ? parseFloat(String(v).replace(/[$,]/g, '').trim()) || 0 : 0;
+    const getVal = (row, names) => {
+        const keys = Object.keys(row);
+        for (let n of names) {
+            const k = keys.find(x => x.toLowerCase().trim() === n.toLowerCase());
+            if (k) return row[k];
+        }
+        return null;
+    };
+
+    async function syncData() {
+        const btn = document.getElementById('syncBtn');
+        btn.textContent = "Syncing...";
+        try {
+            const res = await fetch(SHEET_URL);
+            const csv = await res.text();
+            Papa.parse(csv, { header: true, skipEmptyLines: true, complete: (res) => {
+                activeData = res.data;
+                btn.textContent = "🔄 Refresh Cargo Data";
+            }});
+        } catch(e) { btn.textContent = "🔄 Sync Failed"; }
+    }
+    window.onload = syncData;
+    document.getElementById('syncBtn').onclick = syncData;
+
+    window.manualMove = (shipUid, sourceId, targetVal) => {
+        let itemToMove;
+        if (sourceId === 'rollover-box') {
+            const idx = globalUnassigned.findIndex(i => i.uid === shipUid);
+            itemToMove = globalUnassigned.splice(idx, 1)[0];
+        } else {
+            const sourceC = processedConsoles.find(c => "console-" + c.id === sourceId);
+            const idx = sourceC.items.findIndex(i => i.uid === shipUid);
+            itemToMove = sourceC.items.splice(idx, 1)[0];
+        }
+
+        if (targetVal === 'rollover') {
+            globalUnassigned.push(itemToMove);
+        } else {
+            const targetC = processedConsoles.find(c => "console-" + c.id === targetVal);
+            targetC.items.push(itemToMove);
+        }
+        recalcAndRender();
+    };
+
+    function handleDragStart(e) {
+        e.dataTransfer.setData("shipmentUid", e.target.dataset.uid);
+        e.dataTransfer.setData("sourceConsoleId", e.target.closest('.console-card, #rollover-box').id);
+    }
+    function handleDragOver(e) { e.preventDefault(); e.currentTarget.classList.add('drag-over'); }
+    function handleDragLeave(e) { e.currentTarget.classList.remove('drag-over'); }
+    function handleDrop(e) {
+        e.preventDefault();
+        e.currentTarget.classList.remove('drag-over');
+        const shipUid = e.dataTransfer.getData("shipmentUid");
+        const sourceId = e.dataTransfer.getData("sourceConsoleId");
+        const targetId = e.currentTarget.id;
+        if (sourceId === targetId) return;
+        window.manualMove(shipUid, sourceId, targetId);
+    }
+
+    function recalcAndRender() {
+        processedConsoles.forEach(c => {
+            c.weight = c.items.reduce((sum, i) => sum + i.aChg, 0); 
+            c.xWeight = c.items.reduce((sum, i) => sum + i.xChg, 0); 
+            c.benefit = c.items.reduce((sum, i) => sum + i.ben, 0);
+        });
+        render(processedConsoles, globalUnassigned, +document.getElementById('minWt').value);
+    }
+
+    document.getElementById('optimizeBtn').onclick = () => {
+        const minW = +document.getElementById('minWt').value;
+        const maxW = +document.getElementById('maxWt').value;
+        const tatBuffer = +document.getElementById('maxTat').value;
+        const selectedDates = Object.keys(dateAllocations);
+
+        if (activeData.length === 0) return alert("Please sync data first.");
+        if (selectedDates.length === 0) return alert("Add at least one flight date.");
+
+        let items = activeData.map((r, index) => {
+            const aChg = parseNum(getVal(r, ['Airline chargeable weight', 'achg', 'Airline charged weight']));
+            const xChg = parseNum(getVal(r, ['Xindus to Customer chargeable', 'xchg', 'Xindus charged weight']));
+            const ben = parseNum(getVal(r, ['Console benefit', 'benefit']));
+            const hDate = parseDate(getVal(r, ['date of hub arrival', 'date']));
+            return {
+                uid: "ship-" + index, 
+                code: getVal(r, ['Code', 'code']) || "N/A",
+                customer: getVal(r, ['Customer Name', 'customer']) || "N/A",
+                zip: getVal(r, ['Zip', 'Zipcode', 'Pin Code', 'Delivery Zip']) || "",
+                gross: parseNum(getVal(r, ['Gross weight', 'gross'])),
+                aChg: aChg, 
+                xChg: xChg,
+                aVol: parseNum(getVal(r, ['Airline volumetric weight', 'avol'])),
+                ben: ben, 
+                ratio: aChg > 0 ? (ben / aChg) : 0,
+                hDate: hDate,
+                hDateStr: hDate ? hDate.toLocaleDateString('en-GB', {day:'2-digit', month:'2-digit', year: 'numeric'}) : "N/A"
+            };
+        }).filter(i => i.hDate).sort((a, b) => b.ratio - a.ratio);
+
+        let consoles = [];
+        let globalId = 1;
+        selectedDates.sort().forEach(dStr => {
+            const fDate = new Date(dStr);
+            const count = dateAllocations[dStr];
+            for (let i = 0; i < count; i++) {
+                consoles.push({ id: globalId++, flightDate: fDate, items: [], weight: 0, xWeight: 0, benefit: 0 });
+            }
+        });
+
+        globalUnassigned = [];
+        let turnTracker = 0;
+
+        items.forEach(item => {
+            let assigned = false;
+            let validConsoles = consoles.filter(c => {
+                const diff = Math.floor((c.flightDate - item.hDate) / 86400000);
+                return diff >= 0 && diff <= tatBuffer;
+            });
+
+            if (validConsoles.length > 0) {
+                for (let i = 0; i < validConsoles.length; i++) {
+                    let idx = (turnTracker + i) % validConsoles.length;
+                    let target = validConsoles[idx];
+                    if (target.weight + item.aChg <= maxW) {
+                        target.items.push(item);
+                        target.weight += item.aChg;
+                        target.xWeight += item.xChg;
+                        target.benefit += item.ben;
+                        turnTracker = (idx + 1) % validConsoles.length;
+                        assigned = true;
+                        break;
+                    }
+                }
+            }
+            if (!assigned) globalUnassigned.push(item);
+        });
+
+        processedConsoles = consoles; 
+        recalcAndRender();
+        document.getElementById('downloadBtn').style.display = 'block';
+    };
+
+    function generateConsoleOptions(currentId) {
+        let options = `<option value="">-- Assign To --</option>`;
+        options += `<option value="rollover" ${currentId === 'rollover-box' ? 'selected disabled' : ''}>Rollover Area</option>`;
+        processedConsoles.forEach(c => {
+            const cid = "console-" + c.id;
+            options += `<option value="${cid}" ${currentId === cid ? 'selected disabled' : ''}>Console #${c.id}</option>`;
+        });
+        return options;
+    }
+
+    function render(consoles, unassigned, minW) {
+        const resCont = document.getElementById('resultsContainer');
+        const unCont = document.getElementById('unassignedArea');
+        resCont.innerHTML = `<div class="section-header"><h2>🗓️ Generated Consoles</h2></div>`;
+        
+        consoles.forEach(c => {
+            const isOk = c.weight >= minW;
+            const fillRate = Math.round((c.weight / minW) * 100);
+            const cardId = "console-" + c.id;
+            const card = document.createElement('div');
+            card.className = 'console-card';
+            card.id = cardId;
+            card.ondragover = handleDragOver;
+            card.ondragleave = handleDragLeave;
+            card.ondrop = handleDrop;
+
+            card.innerHTML = `
+                <div class="tag ${isOk ? 'tag-ok' : 'tag-warning'}">${isOk ? 'OK' : 'UNDERWEIGHT'}</div>
+                <h3 style="margin:0">Console #${c.id} - ${c.flightDate.toLocaleDateString('en-GB')}</h3>
+                <table class="shipment-table">
+                    <thead><tr><th>Shipment Info</th><th>Manual Move</th><th>Airline/Xindus Weight</th><th align="right">Benefit</th></tr></thead>
+                    <tbody>${c.items.map(i => `
+                        <tr class="shipment-row" draggable="true" ondragstart="handleDragStart(event)" data-uid="${i.uid}">
+                            <td>
+                                <b>${i.code}</b><br>${i.customer}<br>
+                                <span class="arrival-tag">Arrival: ${i.hDateStr}</span>
+                                ${i.zip ? `<span class="zip-tag">📍 ${i.zip}</span>` : ''}
+                            </td>
+                            <td>
+                                <select class="manual-select" onchange="manualMove('${i.uid}', '${cardId}', this.value)">
+                                    ${generateConsoleOptions(cardId)}
+                                </select>
+                            </td>
+                            <td><b>${i.aChg.toFixed(1)}</b> / <small>${i.xChg.toFixed(1)}</small></td>
+                            <td align="right" style="color:var(--color-success); font-weight:bold;">${i.ben.toFixed(0)}</td>
+                        </tr>`).join('')}
+                    </tbody>
+                </table>
+                <div class="summary-bar">
+                    <div><span class="stat-label">AIRLINE WT</span><span class="stat-val">${c.weight.toFixed(0)} kg</span></div>
+                    <div><span class="stat-label">XINDUS WT</span><span class="stat-val">${c.xWeight.toFixed(0)} kg</span></div>
+                    <div><span class="stat-label">BENEFIT</span><span class="stat-val">${c.benefit.toFixed(0)}</span></div>
+                    <div><span class="stat-label">FILL vs MIN</span><span class="stat-val" style="color:${fillRate >= 100 ? 'var(--color-success)' : 'var(--color-error)'}">${fillRate}%</span></div>
+                </div>`;
+            resCont.appendChild(card);
+        });
+
+        unCont.innerHTML = `
+            <div class="section-header" style="border-bottom-color: var(--color-error);"><h2 style="color:var(--color-error)">⚠️ Unassigned Cargo (Rollover)</h2></div>
+            <div class="console-card" id="rollover-box" style="border-left-color: var(--color-error);" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event)">
+                <table class="shipment-table">
+                    <thead><tr><th>Shipment Info</th><th>Manual Move</th><th>Airline/Xindus Weight</th><th>Issue</th></tr></thead>
+                    <tbody>${unassigned.map(i => `
+                        <tr class="shipment-row" draggable="true" ondragstart="handleDragStart(event)" data-uid="${i.uid}">
+                            <td>
+                                <b>${i.code}</b><br>${i.customer}<br>
+                                <span class="arrival-tag">Arrival: ${i.hDateStr}</span>
+                                ${i.zip ? `<span class="zip-tag">📍 ${i.zip}</span>` : ''}
+                            </td>
+                            <td>
+                                <select class="manual-select" onchange="manualMove('${i.uid}', 'rollover-box', this.value)">
+                                    ${generateConsoleOptions('rollover-box')}
+                                </select>
+                            </td>
+                            <td><b>${i.aChg.toFixed(1)}</b> / <small>${i.xChg.toFixed(1)}</small></td>
+                            <td style="color:var(--color-error)">Rollover / Manual</td>
+                        </tr>`).join('')}</tbody>
+                </table>
+            </div>`;
+    }
+
+    document.getElementById('downloadBtn').onclick = () => {
+        const minW = +document.getElementById('minWt').value;
+        const wb = XLSX.utils.book_new();
+        
+        // 1. Operational Plan Sheet (Assigned Cargo)
+        const manifestRows = processedConsoles.filter(c => c.items.length > 0).map(c => ({
+            "Console ID": `C${c.id}`,
+            "Status": c.weight >= minW ? "OK" : "UNDERWEIGHT",
+            "Fill Rate (vs Min)": `${Math.round((c.weight / minW) * 100)}%`,
+            "Airline Total Wt (Kg)": Math.round(c.weight),
+            "Xindus Total Wt (Kg)": Math.round(c.xWeight),
+            "Total Benefit": Math.round(c.benefit),
+            "Flight Date": c.flightDate.toLocaleDateString('en-GB'),
+            "Shipment Codes": c.items.map(i => i.code).join(', '),
+            "Clients": c.items.map(i => i.customer).join(', ')
+        }));
+        
+        // 2. Unassigned Cargo Sheet
+        const rolloverRows = globalUnassigned.map(i => ({
+            "Shipment Code": i.code,
+            "Customer": i.customer,
+            "Hub Arrival Date": i.hDateStr,
+            "Airline Chargeable Wt": i.aChg,
+            "Xindus Chargeable Wt": i.xChg,
+            "Benefit": i.ben,
+            "Destination Zip": i.zip
+        }));
+
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(manifestRows), "Operational Plan");
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rolloverRows), "Rollover (Unassigned)");
+        
+        XLSX.writeFile(wb, `Xindus_Balanced_Plan_${new Date().toISOString().split('T')[0]}.xlsx`);
+    };
+</script>
+</body>
+</html>
